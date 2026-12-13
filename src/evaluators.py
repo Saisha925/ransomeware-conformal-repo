@@ -1,4 +1,4 @@
-"""ICE, CCE (hard vote), CCE (soft vote) and a probability-only baseline.
+"""ICE, CCE (paper / agree / soft vote) and a probability-only baseline.
 
 Each 'Member' = one Logistic Regression trained on the train part of a split, plus the
 reference bank and thresholds learned on that split's calibration part.
@@ -62,27 +62,41 @@ class ICE:
 
 
 class CCE:
-    """k models (one per fold). vote='hard': at least `quorum` models accept the same class.
-    vote='soft': accept if the average margin (trust - own threshold) is >= 0."""
+    """k models (one per fold), each with its own reference bank and thresholds.
 
-    def __init__(self, X, y, folds, cfg, seed, vote="hard"):
+    Base prediction for every CCE variant = majority vote of the k models.
+    vote='paper': TRANSCENDENT's rule. Each model judges ITS OWN prediction against its own
+                  threshold; accept if at least `quorum` models accept (no class agreement needed).
+    vote='agree': stricter variant. A model counts only if its own prediction equals the majority
+                  class and it accepts that class. Accept if at least `quorum` models count.
+    vote='soft' : our variant. Average of (p-value - own threshold) for the majority class; accept if >= 0.
+    """
+
+    def __init__(self, X, y, folds, cfg, seed, vote="paper"):
         t0 = time.perf_counter()
         self.members = [Member(X, y, tr, ca, cfg, seed + j) for j, (tr, ca) in enumerate(folds)]
         self.fit_time = time.perf_counter() - t0
         self.quorum = cfg.vote_quorum
         self.vote = vote
+        # average of the members' own calibration rejection rates (an approximation: the exact
+        # ensemble rate cannot be measured on calibration folds without leakage)
         self.cal_rejection = float(np.mean([m.cal_rejection for m in self.members]))
 
     def predict(self, X):
         t0 = time.perf_counter()
+        k = len(self.members)
         probas = [m.score(X) for m in self.members]
-        yhat = np.mean(probas, axis=0).argmax(1)          # ensemble label used for all metrics
-        trusts = np.array([m.trust(p, yhat) for m, p in zip(self.members, probas)])  # (k, n)
+        own = np.array([p.argmax(1) for p in probas])                       # (k, n) each model's own label
+        yhat = (own.sum(0) * 2 > k).astype(int)                             # majority vote of the models
+        trusts = np.array([m.trust(p, yhat) for m, p in zip(self.members, probas)])   # (k, n)
         taus = np.array([m.tau[yhat] for m in self.members])                          # (k, n)
-        if self.vote == "hard":
-            own = np.array([p.argmax(1) == yhat for p in probas])
-            votes = ((trusts >= taus) & own).sum(0)
-            accept = votes >= self.quorum
-        else:
+        if self.vote == "paper":
+            accepts = np.array([m.trust(p, o) >= m.tau[o] for m, p, o in zip(self.members, probas, own)])
+            accept = accepts.sum(0) >= self.quorum
+        elif self.vote == "agree":
+            accept = ((trusts >= taus) & (own == yhat)).sum(0) >= self.quorum
+        elif self.vote == "soft":
             accept = (trusts - taus).mean(0) >= 0.0
+        else:
+            raise ValueError(f"unknown vote '{self.vote}'")
         return dict(pred=yhat, accept=accept, reliability=trusts.mean(0), time=time.perf_counter() - t0)

@@ -34,6 +34,27 @@ def summarize(results_csv, out_csv):
     return out
 
 
+def per_split_table(results_csv, out_csv):
+    """One row per split (for leave-one-family-out this is a per-family table)."""
+    df = pd.read_csv(results_csv)
+    t = df.pivot_table(index="split", columns="method", values=["error_detection_auroc", "rejection_rate"])
+    t.to_csv(out_csv)
+    return t
+
+
+def plot_risk_coverage(curves_csv, png):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    c = pd.read_csv(curves_csv).groupby(["method", "coverage"], sort=False)["error_rate"].mean().reset_index()
+    fig, ax = plt.subplots(figsize=(7, 5))
+    for m, g in c.groupby("method", sort=False):
+        ax.plot(g["coverage"], g["error_rate"], label=m, linewidth=1.2)
+    ax.set_xlabel("coverage (share of test predictions kept, most trusted first)")
+    ax.set_ylabel("error rate among kept predictions")
+    ax.legend(fontsize=6); plt.tight_layout(); plt.savefig(png, dpi=150)
+
+
 def plot(results_csv, png):
     import matplotlib
     matplotlib.use("Agg")
@@ -56,3 +77,7 @@ if __name__ == "__main__":
     pd.set_option("display.width", 250); pd.set_option("display.max_colwidth", 60)
     print(out.T.to_string())
     plot(os.path.join(a.dir, "results.csv"), os.path.join(a.dir, "summary.png"))
+    per_split_table(os.path.join(a.dir, "results.csv"), os.path.join(a.dir, "per_split.csv"))
+    curves = os.path.join(a.dir, "risk_coverage.csv")
+    if os.path.exists(curves):
+        plot_risk_coverage(curves, os.path.join(a.dir, "risk_coverage.png"))

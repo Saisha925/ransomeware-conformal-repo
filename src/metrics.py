@@ -31,3 +31,15 @@ def evaluate(y, out, cal_rejection):
         calibration_gap_abs=abs(rej - cal_rejection),   # size of the mismatch, sign ignored
         predict_time_s=out["time"],
     )
+
+
+def risk_coverage_points(y, out, n_points=20):
+    """Error rate among the most trusted predictions at several coverage levels."""
+    err = out["pred"] != y
+    order = np.argsort(-out["reliability"], kind="stable")
+    e = err[order]
+    pts = []
+    for c in np.linspace(1.0 / n_points, 1.0, n_points):
+        k = max(1, int(np.ceil(c * len(y))))
+        pts.append((float(c), float(e[:k].mean())))
+    return pts

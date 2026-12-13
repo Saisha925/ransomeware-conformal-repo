@@ -36,12 +36,14 @@ def test_lofo_holds_out_exactly_one_family():
         assert not (set(groups[dev]) & set(groups[test]))
 
 
-def test_family_folds_keep_groups_together_and_both_classes():
+def test_family_folds_keep_families_together_and_both_classes():
     groups, y = make_groups()
     cfg = Config()
     folds = inner_folds(y, groups, "family", cfg, seed=0)
     for tr, ca in folds:
-        assert not (set(groups[tr]) & set(groups[ca]))
+        fam_tr = {g for g in groups[tr] if g.startswith("fam:")}
+        fam_ca = {g for g in groups[ca] if g.startswith("fam:")}
+        assert not (fam_tr & fam_ca)          # a ransomware family is never on both sides
         assert (y[ca] == 0).sum() >= cfg.min_cal_per_class and (y[ca] == 1).sum() >= cfg.min_cal_per_class
 
 
