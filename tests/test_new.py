@@ -114,3 +114,33 @@ def test_config_json_overrides_and_rejects_unknown_keys(tmp_path):
     a.config = str(bad)
     with pytest.raises(ValueError):
         build_config(a)
+
+def test_label_columns_inside_feature_files_are_never_used_as_features(tmp_path):
+    """MLRan's feature files carry sample_type, family_label and type_label columns. They must be removed."""
+    rng = np.random.RandomState(1)
+    n = 120
+    ids = [f"s{i}" for i in range(n)]
+    y = np.array([1] * 60 + [0] * 60)
+    fam = np.array([f"F{i % 3}" for i in range(60)] + [""] * 60)
+    feats = pd.DataFrame(rng.randint(0, 2, (n, 5)), columns=["5", "8", "18", "32", "33"])
+    X = pd.concat([pd.DataFrame({"sample_id": ids, "sample_type": y, "family_label": 0, "type_label": y}), feats], axis=1)
+    X.iloc[:90].to_csv(tmp_path / "MLRan_X_train_RFE.csv", index=False)
+    X.iloc[90:].to_csv(tmp_path / "MLRan_X_test_RFE.csv", index=False)
+    pd.DataFrame({"sample_id": ids, "sample_type": y, "family_label": 0, "type_label": y}) \
+        .to_csv(tmp_path / "MLRan_labels.csv", index=False)
+    pd.DataFrame({"sample_id": ids, "sample_type": y, "ransomware_family": np.where(y == 1, fam, "goodware"),
+                  "family_label": 0, "type_label": y, "source": "x"}) \
+        .to_csv(tmp_path / "mlran_dataset_metadata.csv", index=False)
+    cfg = Config(data_dir=str(tmp_path), label_col="sample_type", family_col="ransomware_family")
+    Xs, ys, fams, bg = load_dataset(cfg)
+    assert Xs.shape == (n, 5)                      # only the 5 real feature columns survive
+    assert ys.sum() == 60 and set(fams[ys == 1]) == {"F0", "F1", "F2"}
+
+
+def test_log1p_option_tames_large_counts(tmp_path):
+    _write_fake_mlran(tmp_path)
+    df = pd.read_csv(tmp_path / "MLRan_X_train_RFE.csv"); df["f0"] = 15000
+    df.to_csv(tmp_path / "MLRan_X_train_RFE.csv", index=False)
+    cfg = Config(data_dir=str(tmp_path), label_col="label", family_col="family", log1p_counts=True)
+    X, y, fam, bg = load_dataset(cfg)
+    assert X.max() < 11

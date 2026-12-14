@@ -30,6 +30,10 @@ def _finish(df_feats, y, family, bgroup, cfg):
     X = sp.csr_matrix(feats.to_numpy(dtype=np.float32))
     if cfg.binarize:
         X.data[:] = 1.0
+    elif cfg.log1p_counts:
+        if X.data.size and X.data.min() < 0:
+            raise ValueError("log1p_counts needs non-negative features.")
+        X.data = np.log1p(X.data)
     return X, y, family, bgroup
 
 
@@ -115,7 +119,13 @@ def load_mlran_files(cfg):
     empty = np.array([""] * len(ids), dtype=object)
     fam = family.reindex(ids).fillna("").astype(str).to_numpy() if family is not None else empty
     bg = bgroup.reindex(ids).fillna("").astype(str).to_numpy() if bgroup is not None else empty
-    drop = ["__id__", cfg.label_col, cfg.family_col, cfg.benign_group_col]
+    # SAFETY: any column of the feature files that also appears in the labels or metadata file
+    # (for example sample_type, family_label, type_label) is a label, not a feature. Remove it.
+    label_like = {c for f in (lab, meta) for c in f.columns if c != "__id__"}
+    leaked = [c for c in X.columns if c in label_like]
+    if leaked:
+        print(f"Removed label-like columns from the features: {leaked}")
+    drop = ["__id__", cfg.label_col, cfg.family_col, cfg.benign_group_col] + leaked
     feats = X.drop(columns=[c for c in drop if c], errors="ignore")
     return _finish(feats, y, fam, bg, cfg)
 

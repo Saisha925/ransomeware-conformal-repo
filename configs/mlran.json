@@ -1,7 +1,8 @@
 {
   "id_col": "",
-  "label_col": "",
-  "family_col": "",
+  "label_col": "sample_type",
+  "family_col": "ransomware_family",
   "benign_group_col": "",
-  "drop_cols": []
+  "drop_cols": [],
+  "log1p_counts": true
 }

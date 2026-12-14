@@ -30,6 +30,7 @@ class Config:
     positive_labels: tuple = ("ransomware", "1", "malware", "malicious", "true")
     drop_cols: tuple = ()       # ids, hashes, dates or anything else that is not a feature
     binarize: bool = False      # True if features are counts and you want 0/1
+    log1p_counts: bool = False  # True to apply log(1 + x), which tames large counts but keeps them
 
     # ---- grouping and splits ----
     min_family_size: int = 10              # smaller families are merged into "SMALL" and ALWAYS stay in development
